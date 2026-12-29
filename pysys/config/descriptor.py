@@ -664,12 +664,21 @@ class _XMLDescriptorParser(object):
 
 				# we could also search for "from XXX import ..." but that's harder to match without regex's so don't bother as it would slow down the common case
 				
-				firstImportIndex = pythonHeader.find(_XMLDescriptorParser.__IMPORT_EXPR) # the first "\nimport " is a pretty clear sign of the imports beginning
-				# nb: give up on optimization if there are "__pysys_" lines below the imports
-				if firstImportIndex > 0 and _XMLDescriptorParser.__PYTHON_PYSYS_DUNDER_EXPR not in fileContents[firstImportIndex:]:
-					pythonHeader = pythonHeader[:firstImportIndex]
-				
-				runpycode = compile(pythonHeader, xmlfile, 'exec')
+				importIndex = pythonHeader.find(_XMLDescriptorParser.__IMPORT_EXPR)
+				# Give up on the optimization if there are "__pysys_" lines below the imports.
+				if importIndex > 0 and pythonHeader.find(_XMLDescriptorParser.__PYTHON_PYSYS_DUNDER_EXPR, importIndex) != -1:
+					importIndex = -1
+
+				while importIndex > 0:
+					try:
+						runpycode = compile(pythonHeader[:importIndex], xmlfile, 'exec')
+						break
+					except SyntaxError:
+						# An "import " inside a triple-quoted string can split the header mid-string.
+						# Try the next candidate so we still stop before the actual imports.
+						importIndex = pythonHeader.find(_XMLDescriptorParser.__IMPORT_EXPR, importIndex+1)
+				else:
+					runpycode = compile(pythonHeader, xmlfile, 'exec')
 				runpy_namespace = {}
 				exec(runpycode, runpy_namespace)
 				for k in runpy_namespace:
